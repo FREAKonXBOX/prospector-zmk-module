@@ -379,13 +379,7 @@ static struct zmk_status_adv_data manufacturer_data; // Use structured data dire
 //   - Stopped immediately on disconnect (bt_conn_cb) before ZMK restarts
 // =====================================================================
 
-// --- MODE 1: Piggyback data ---
-// Name placement depends on Zephyr version:
-//   FORCE_NAME_IN_AD available (cormoran fork): name in AD → SD free for manufacturer
-//   FORCE_NAME_IN_AD absent (upstream Zephyr): name in SD → manufacturer must go in AD
-// Without this separation, 28-byte manufacturer + name in SD exceeds 31-byte limit → name truncated
-#if defined(BT_LE_ADV_OPT_FORCE_NAME_IN_AD)
-// Newer Zephyr: ZMK uses FORCE_NAME_IN_AD → name in AD, SD free for manufacturer data
+// ZMK puts the name in AD, leaving the scan response for manufacturer data.
 static struct bt_data zmk_ad_restore[] = {
     BT_DATA_BYTES(BT_DATA_GAP_APPEARANCE, BT_BYTES_LIST_LE16(CONFIG_BT_DEVICE_APPEARANCE)),
     BT_DATA_BYTES(BT_DATA_FLAGS, (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)),
@@ -397,9 +391,6 @@ static struct bt_data zmk_ad_restore[] = {
 static struct bt_data piggyback_sd[] = {
     BT_DATA(BT_DATA_MANUFACTURER_DATA, (uint8_t *)&manufacturer_data, sizeof(manufacturer_data)),
 };
-#endif
-// Older Zephyr (no FORCE_NAME_IN_AD): piggyback uses prospector_ad for AD, NULL for SD.
-// Zephyr auto-appends device name to SD. Scanner gets manufacturer from AD, name from SD.
 
 // --- MODE 2: Own non-connectable ADV data ---
 static struct bt_data prospector_ad[] = {
@@ -1021,16 +1012,8 @@ static void adv_work_handler(struct k_work *work) {
 
     if (!prospector_adv_active) {
         // Try piggyback on ZMK's advertising
-#if defined(BT_LE_ADV_OPT_FORCE_NAME_IN_AD)
-        // Newer Zephyr: ZMK puts name in AD → SD is free for manufacturer data
         int err = bt_le_adv_update_data(zmk_ad_restore, ARRAY_SIZE(zmk_ad_restore),
                                         piggyback_sd, ARRAY_SIZE(piggyback_sd));
-#else
-        // Older Zephyr: name goes in SD → put manufacturer in AD to avoid truncation
-        // (31-byte SD can't hold both 28-byte manufacturer data AND device name)
-        int err = bt_le_adv_update_data(prospector_ad, ARRAY_SIZE(prospector_ad),
-                                        NULL, 0);
-#endif
 
         if (err == 0) {
             if (!zmk_adv_was_active) {
